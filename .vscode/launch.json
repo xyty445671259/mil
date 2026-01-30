@@ -1,0 +1,19 @@
+{
+    // 使用 IntelliSense 了解相关属性。 
+    // 悬停以查看现有属性的描述。
+    // 欲了解更多信息，请访问: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Python Debugger: Current File with Arguments",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "args": "--data_h5_dir /home/xuanyu/palgo/multi_instance_learning/mpiMIL/res/H5 --data_slide_dir /home/xuanyu/项目/重庆新桥/MIL/vis/svs  --csv_path /home/xuanyu/palgo/multi_instance_learning/mpiMIL/csv/test.csv --feat_dir /home/xuanyu/palgo/multi_instance_learning/mpiMIL/res/feature  --batch_size 4 --slide_ext .svs",
+            "env": {
+                "PYTHONPATH": "/home/xuanyu/palgo/ModelZoo:/home/xuanyu/palgo/PyOpenSlide:${env:PYTHONPATH}"
+            } 
+        }
+    ]
+}
