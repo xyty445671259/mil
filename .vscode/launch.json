@@ -10,7 +10,8 @@
             "request": "launch",
             "program": "${file}",
             "console": "integratedTerminal",
-            "args": "--data_h5_dir /home/xuanyu/palgo/multi_instance_learning/mpiMIL/res/H5 --data_slide_dir /home/xuanyu/项目/重庆新桥/MIL/vis/svs  --csv_path /home/xuanyu/palgo/multi_instance_learning/mpiMIL/csv/test.csv --feat_dir /home/xuanyu/palgo/multi_instance_learning/mpiMIL/res/feature  --batch_size 4 --slide_ext .svs",
+            // "args": "--drop_out 0.25 --early_stopping --lr 2e-4 --k 5 --exp_code task_3 --weighted_sample --bag_loss ce --inst_loss svm --task cqxq  --model_type clam_sb --log_data --subtyping --data_root_dir res --embed_dim 1024",
+            "args": "--config config_cqxq.yaml",
             "env": {
                 "PYTHONPATH": "/home/xuanyu/palgo/ModelZoo:/home/xuanyu/palgo/PyOpenSlide:${env:PYTHONPATH}"
             } 

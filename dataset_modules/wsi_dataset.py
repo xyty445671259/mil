@@ -8,6 +8,7 @@ import h5py
 from torch.utils.data import Dataset
 import torch
 from wsi_core.util_classes import Contour_Checking_fn, isInContourV1, isInContourV2, isInContourV3_Easy, isInContourV3_Hard
+import cv2
 
 def get_contour_check_fn(contour_fn='four_pt_hard', cont=None, ref_patch_size=None, center_shift=None):
     if contour_fn == 'four_pt_hard':
@@ -110,4 +111,33 @@ class Wsi_Region(Dataset):
         if self.custom_downsample > 1:
             patch = patch.resize(self.target_patch_size)
         patch = self.transforms(patch).unsqueeze(0)
+        return patch, coord 
+
+
+class Wsi_Region_v2(Dataset):
+
+    def __init__(self, MpImage, coords, scale, patch_size = (256, 256), step_size=(256, 256), 
+                 t=None, custom_downsample=1):
+        
+        self.patch_size = patch_size
+        self.wsi = MpImage
+        self.scale = scale
+
+        self.coords = coords
+        print('filtered a total of {} coordinates'.format(len(self.coords)))
+        
+        # apply transformation
+        assert t is not None, 'transformations not provided'
+        self.transforms = t
+
+    def __len__(self):
+        return len(self.coords)
+    
+    def __getitem__(self, idx):
+        coord = self.coords[idx]
+        ltrb = (coord[0], coord[1], coord[0]+self.patch_size[0], coord[1]+self.patch_size[1])
+        bgr = self.wsi.read_rect(ltrb,scale=self.scale)
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_RGBA2RGB)
+        patch_pil = Image.fromarray(rgb)  
+        patch = self.transforms(patch_pil).unsqueeze(0)
         return patch, coord 

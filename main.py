@@ -69,7 +69,7 @@ parser = argparse.ArgumentParser(description='Configurations for WSI Training')
 parser.add_argument('--data_root_dir', type=str, default=None, 
                     help='data directory')
 parser.add_argument('--embed_dim', type=int, default=1024)
-parser.add_argument('--max_epochs', type=int, default=200,
+parser.add_argument('--max_epochs', type=int, default=50,
                     help='maximum number of epochs to train (default: 200)')
 parser.add_argument('--lr', type=float, default=1e-4,
                     help='learning rate (default: 0.0001)')
@@ -176,13 +176,14 @@ elif args.task == 'task_2_tumor_subtyping':
 elif args.task == 'cqxq':
     args.n_classes=3
     dataset = Generic_MIL_Dataset(csv_path = 'csv/val.csv',
-                                data_dir = os.path.join(args.data_root_dir, 'feature'),
+                                data_dir = args.data_root_dir,
                                 shuffle = False,
                                 seed = args.seed,
                                 print_info = True,
                                 label_dict = {'微浸润性腺癌':0, '原位腺癌':1, '浸润性腺癌':2},
                                 patient_strat= False,
-                                ignore=['炎性病变', '非典型腺瘤样增生'])
+                                ignore=['炎性病变', '非典型腺瘤样增生']
+                                )
     
     if args.model_type in ['clam_sb', 'clam_mb']:
         assert args.subtyping 

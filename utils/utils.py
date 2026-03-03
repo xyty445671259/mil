@@ -34,7 +34,9 @@ class SubsetSequentialSampler(Sampler):
 
 def collate_MIL(batch):
 	img = torch.cat([item[0] for item in batch], dim = 0)
-	label = torch.LongTensor([item[1] for item in batch])
+	# 先转换为numpy数组，再转换为tensor，避免从列表创建tensor的性能警告
+	labels = np.array([item[1] for item in batch], dtype=np.int64)
+	label = torch.from_numpy(labels).long()
 	return [img, label]
 
 def collate_features(batch):

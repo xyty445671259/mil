@@ -1,24 +1,17 @@
-import os
-import time
-import json
-import h5py
-import cv2
-import numpy as np
-import multiprocessing as mp
-from tqdm import tqdm
-from ForgroundSeg import ModelRunner
 from mpAI.common import *
+import numpy as np
+import cv2
 from wsi_core.util_classes import *
 from wsi_core.wsi_utils import *
-import pickle
-
+import multiprocessing as mp
+import time
 class PatchGenerator:
     """
     使用模型推理得到的 oup (regions with 'points') 来生成 patch。
     默认是在level0上采集patch.
     """
 
-    def __init__(self, wsi_path_or_obj, read_region_fn_name='read_rect'):
+    def __init__(self, wsi_path_or_obj, name, read_region_fn_name='read_rect'):
         """
         wsi_path_or_obj: filepath (str) or a WholeSlideImage-like object.
         read_region_fn_name: name of function to read rectangle from WSI_object.
@@ -30,8 +23,8 @@ class PatchGenerator:
         self._full_image_cache = None
         self.holes = None
         self.hdf5_file = None
-        self.name = os.path.splitext(os.path.basename(wsi_path_or_obj))[0]
-
+        # self.name = os.path.splitext(os.path.basename(wsi_path_or_obj))[0]
+        self.name = name
 
     def _normalise_regions(self, oup):
         """
@@ -204,15 +197,22 @@ class PatchGenerator:
                     count+=1
                     patch = self.wsi_obj.read_rect((x,y,x+patch_size, y+patch_size))
                     patch = cv2.cvtColor(patch, cv2.COLOR_RGBA2RGB)
+
                     if custom_downsample > 1:
                         patch = patch.resize((target_patch_size, target_patch_size))
                     
                     if white_black:
                         if isBlackPatch(np.array(patch), rgbThresh=black_thresh) or isWhitePatch(np.array(patch), satThresh=white_thresh): 
                             continue
-
+                    from PIL import Image
+                    patch_pil = Image.fromarray(patch)  
+                    patch = img_transforms(patch_pil)   
+                    patch = patch.unsqueeze(0).to(device)
+                    with torch.no_grad():
+                        patch_feature = model(patch)
+                    patch_feature_cpu = patch_feature.cpu().numpy()
                     patch_info = {'x':x // (patch_downsample[0] * custom_downsample), 'y':y // (patch_downsample[1] * custom_downsample), 'cont_idx':cont_idx,
-                    'patch':patch, 'name':self.name, 'save_path':save_path}
+                    'patch':patch_feature_cpu, 'name':self.name, 'save_path':save_path}
 
                     yield patch_info
 
@@ -245,70 +245,112 @@ class PatchGenerator:
         end = time.time() - start
         print(f"create patches time: {end:.1f}s")
         return self.hdf5_file
-    def createPatches_bag_pickle(
-        self,
-        model_oup,
-        save_path,
-        patch_level=0,
-        patch_size=256,
-        step_size=256,
-        min_area=16,
-        **kwargs
-    ):
-        contours, self.holes = self.compute_holes(model_oup, min_area)
-
-        all_patches = []
+    
+    @staticmethod
+    def process_coord_candidate(coord, contour_holes, ref_patch_size, cont_check_fn):
+        if PatchGenerator.isInContours(cont_check_fn, coord, contour_holes, ref_patch_size):
+            return coord
+        else:
+            return None
+        
+    def process_contours(self, model_oup, patch_level=0, patch_size=256, step_size=256, min_area=10, **kwargs):
+        print("Creating patches for: ", self.name, "...",)
         start = time.time()
-
+        contours, self.holes = self.compute_holes(model_oup, min_area)
+        n_contours = len(contours)
+        print("Total number of contours to process: ", n_contours)
+        fp_chunk_size = math.ceil(n_contours * 0.05)
+        init = True
+        coords_list = []
         for idx, dct in enumerate(contours):
+            if (idx + 1) % fp_chunk_size == fp_chunk_size:
+                print('Processing contour {}/{}'.format(idx, n_contours))
             cont = dct['points']
-            patch_gen = self._getPatchGenerator(
-                cont,
-                idx,
-                patch_level,
-                save_path,
-                patch_size,
-                step_size,
-                **kwargs
-            )
-
-            for patch in patch_gen:
-                all_patches.append({
-                    'x': patch['x'],
-                    'y': patch['y'],
-                    'cont_idx': patch['cont_idx'],
-                    'patch': patch['patch']
-                })
-        bag = {
-            'name': self.name,
-            'patches': all_patches
-        }
-        os.makedirs(save_path, exist_ok=True)
-        pkl_path = os.path.join(save_path, f"{self.name}.pkl")
-
-        with open(pkl_path, 'wb') as f:
-            pickle.dump(bag, f, protocol=pickle.HIGHEST_PROTOCOL)
-
+            results = self.process_contour(cont, self.holes[idx], patch_level, patch_size, step_size, **kwargs)
+            if len(results) > 0:
+                coords_list.append(results)
         end = time.time() - start
-        print(f"create patches (pickle) time: {end:.1f}s")
-        print(f"saved {len(all_patches)} patches to {pkl_path}")
+        print(f"process contours time: {end:.1f}s")
+        
+        # Concatenate all coordinate arrays
+        if len(coords_list) > 0:
+            coords = np.concatenate(coords_list, axis=0)
+        else:
+            coords = np.array([])
+        return coords
 
-        return pkl_path
-model_src = "/home/xuanyu/palgo/core_ins"
-wsi_path = "/home/xuanyu/项目/重庆新桥/MIL/vis/svs/1736_HE_S0.svs"
-out_h5 = "/home/xuanyu/palgo/multi_instance_learning/mpiMIL/res/"
 
-# 1) run model inference once (you already have this workflow)
-with ModelRunner(model_src, version=None, strict_ancestor_alg=False) as runner:
-    Image = MpImage(wsi_path)
-    Annotation = [{'ancestor_alg': '__wholeimage__'}]
-    Param = {}
-    start = time.time()
-    oup = runner.infer(Image, Annotation, Param)  
-    end = time.time() - start
-    print(f"infer time: {end:.1f}s")
-    Image.close()
+    def process_contour(self, cont, contour_holes, patch_level, patch_size = 256, step_size = 256,
+        contour_fn='four_pt', use_padding=True, top_left=None, bot_right=None):
+        start_x, start_y, w, h = cv2.boundingRect(cont) if cont is not None else (0, 0, self.level_dim[patch_level][0], self.level_dim[patch_level][1])
 
-# 2) generate patches from oup
-pg = PatchGenerator(wsi_path)   # or pass WholeSlideImage instance
-file_path = pg.createPatches_bag_pickle(oup, out_h5, patch_size=256, step_size=64, min_area=16)
+        patch_downsample = (1,1)
+        ref_patch_size = (patch_size*patch_downsample[0], patch_size*patch_downsample[1])
+        
+        img_w, img_h = self.wsi_obj.shape[1], self.wsi_obj.shape[0]
+        if use_padding:
+            stop_y = start_y+h
+            stop_x = start_x+w
+        else:
+            stop_y = min(start_y+h, img_h-ref_patch_size[1]+1)
+            stop_x = min(start_x+w, img_w-ref_patch_size[0]+1)
+        
+        print("Bounding Box:", start_x, start_y, w, h)
+        print("Contour Area:", cv2.contourArea(cont))
+
+        if bot_right is not None:
+            stop_y = min(bot_right[1], stop_y)
+            stop_x = min(bot_right[0], stop_x)
+        if top_left is not None:
+            start_y = max(top_left[1], start_y)
+            start_x = max(top_left[0], start_x)
+
+        if bot_right is not None or top_left is not None:
+            w, h = stop_x - start_x, stop_y - start_y
+            if w <= 0 or h <= 0:
+                print("Contour is not in specified ROI, skip")
+                return {}, {}
+            else:
+                print("Adjusted Bounding Box:", start_x, start_y, w, h)
+    
+        if isinstance(contour_fn, str):
+            if contour_fn == 'four_pt':
+                cont_check_fn = isInContourV3_Easy(contour=cont, patch_size=ref_patch_size[0], center_shift=0.5)
+            elif contour_fn == 'four_pt_hard':
+                cont_check_fn = isInContourV3_Hard(contour=cont, patch_size=ref_patch_size[0], center_shift=0.5)
+            elif contour_fn == 'center':
+                cont_check_fn = isInContourV2(contour=cont, patch_size=ref_patch_size[0])
+            elif contour_fn == 'basic':
+                cont_check_fn = isInContourV1(contour=cont)
+            else:
+                raise NotImplementedError
+        else:
+            assert isinstance(contour_fn, Contour_Checking_fn)
+            cont_check_fn = contour_fn
+
+        
+        step_size_x = step_size * patch_downsample[0]
+        step_size_y = step_size * patch_downsample[1]
+
+        x_range = np.arange(start_x, stop_x, step=step_size_x)
+        y_range = np.arange(start_y, stop_y, step=step_size_y)
+        x_coords, y_coords = np.meshgrid(x_range, y_range, indexing='ij')
+        coord_candidates = np.array([x_coords.flatten(), y_coords.flatten()]).transpose()
+
+        num_workers = mp.cpu_count()
+        if num_workers > 4:
+            num_workers = 4
+        pool = mp.Pool(num_workers)
+
+        iterable = [(coord, contour_holes, ref_patch_size[0], cont_check_fn) for coord in coord_candidates]
+        results = pool.starmap(PatchGenerator.process_coord_candidate, iterable)
+        pool.close()
+        results = np.array([result for result in results if result is not None])
+        
+        print('Extracted {} coordinates'.format(len(results)))
+
+        if len(results)>0:
+            return results
+
+        else:
+            return {}, {}

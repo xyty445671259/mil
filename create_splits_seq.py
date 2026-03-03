@@ -10,7 +10,7 @@ parser.add_argument('--label_frac', type=float, default= 1.0,
                     help='fraction of labels (default: 1)')
 parser.add_argument('--seed', type=int, default=1,
                     help='random seed (default: 1)')
-parser.add_argument('--k', type=int, default=10,
+parser.add_argument('--k', type=int, default=5,
                     help='number of splits (default: 10)')
 parser.add_argument('--task', type=str, choices=['task_1_tumor_vs_normal', 'task_2_tumor_subtyping', 'cqxq'])
 parser.add_argument('--val_frac', type=float, default= 0.1,
@@ -41,15 +41,15 @@ elif args.task == 'task_2_tumor_subtyping':
                             patient_voting='maj',
                             ignore=[])
 elif args.task == 'cqxq':
-    args.n_classes=5
+    args.n_classes=3
     dataset = Generic_WSI_Classification_Dataset(csv_path = 'csv/val.csv',
                                                  shuffle = False,
                                                  seed = args.seed,
                                                  print_info = True,
-                                                 label_dict = {'微浸润性腺癌':0, '炎性病变':1, '原位腺癌':2, '浸润性腺癌':3, '非典型腺瘤样增生':4},
+                                                 label_dict = {'微浸润性腺癌':0, '原位腺癌':1, '浸润性腺癌':2,},
                                                  patient_strat= True,
                                                  patient_voting='maj',
-                                                 ignore=[])
+                                                 ignore=['炎性病变', '非典型腺瘤样增生'])
 else:
     raise NotImplementedError
 

@@ -93,7 +93,7 @@ elif args.task == 'task_2_tumor_subtyping':
 elif args.task == 'cqxq':
     args.n_classes=3
     dataset = Generic_MIL_Dataset(csv_path = 'csv/val.csv',
-                            data_dir= os.path.join(args.data_root_dir, 'feature'),
+                            data_dir= os.path.join(args.data_root_dir),
                             shuffle = False, 
                             print_info = True,
                             label_dict = {'微浸润性腺癌':0, '原位腺癌':1, '浸润性腺癌':2},
